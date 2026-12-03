@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111827">
+  <title>Playlist Downloader</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Playlist Downloader home">
+        <span class="brand-mark" aria-hidden="true">▶</span>
+        <span>Playlist<span class="brand-light">Kit</span></span>
+      </a>
+      <span class="local-badge"><span></span> Runs on this computer</span>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">YOUR MEDIA, YOUR LIBRARY</p>
+      <h1>Save a playlist<br><span>for offline viewing.</span></h1>
+      <p class="intro">Paste a YouTube playlist link and choose where to save it. Downloads stay on your computer.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="form-title">
+      <div class="panel-heading">
+        <div>
+          <p class="step">01 <span>· SOURCE</span></p>
+          <h2 id="form-title">Playlist details</h2>
+        </div>
+        <span class="format-tag">MP4 when available</span>
+      </div>
+
+      <form id="download-form">
+        <label for="playlist-url">YouTube playlist URL</label>
+        <div class="input-wrap">
+          <span class="input-icon" aria-hidden="true">↗</span>
+          <input id="playlist-url" name="url" type="url" placeholder="https://www.youtube.com/playlist?list=..." required>
+        </div>
+
+        <label for="output-dir">Save to <span class="optional">(optional)</span></label>
+        <input id="output-dir" name="output_dir" type="text" placeholder="Default: Downloads\YtPlaylistDownloads">
+
+        <label class="permission">
+          <input id="permission" type="checkbox" required>
+          <span>I have the rights or permission to download this content and will follow YouTube's terms.</span>
+        </label>
+
+        <button id="submit-button" type="submit">
+          <span>Start playlist download</span>
+          <span class="button-arrow" aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <div id="status-card" class="status-card" aria-live="polite" hidden>
+        <div class="status-top">
+          <span id="status-label">Preparing download</span>
+          <span id="progress-value">0%</span>
+        </div>
+        <div class="progress-track"><div id="progress-bar"></div></div>
+        <p id="status-detail"></p>
+      </div>
+
+      <p class="privacy-note"><span aria-hidden="true">⌑</span> This local app only accepts YouTube playlist links.</p>
+    </section>
+
+    <footer>Download only content you own or are authorized to save.</footer>
+  </main>
+
+  <script>
+    const form = document.querySelector("#download-form");
+    const button = document.querySelector("#submit-button");
+    const statusCard = document.querySelector("#status-card");
+    const statusLabel = document.querySelector("#status-label");
+    const statusDetail = document.querySelector("#status-detail");
+    const progressValue = document.querySelector("#progress-value");
+    const progressBar = document.querySelector("#progress-bar");
+    let pollTimer;
+
+    function showStatus(state) {
+      statusCard.hidden = false;
+      const percent = Math.max(0, Math.min(100, Number(state.percent) || 0));
+      progressValue.textContent = `${Math.round(percent)}%`;
+      progressBar.style.width = `${percent}%`;
+      statusLabel.textContent = {
+        queued: "Starting download",
+        downloading: "Downloading playlist",
+        processing: "Finalizing files",
+        complete: "Download complete",
+        error: "Download failed"
+      }[state.status] || "Preparing download";
+      statusDetail.textContent = state.error
+        || state.title
+        || (state.output_dir ? `Saving to ${state.output_dir}` : "");
+      button.disabled = ["queued", "downloading", "processing"].includes(state.status);
+    }
+
+    async function pollStatus() {
+      try {
+        const response = await fetch("/api/status");
+        if (!response.ok) throw new Error("Could not read download status.");
+        const state = await response.json();
+        showStatus(state);
+        if (["queued", "downloading", "processing"].includes(state.status)) {
+          pollTimer = window.setTimeout(pollStatus, 1000);
+        }
+      } catch (error) {
+        statusCard.hidden = false;
+        statusLabel.textContent = "Status unavailable";
+        statusDetail.textContent = error.message;
+        button.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      window.clearTimeout(pollTimer);
+      button.disabled = true;
+      statusCard.hidden = false;
+      statusLabel.textContent = "Starting download";
+      statusDetail.textContent = "";
+      progressValue.textContent = "0%";
+      progressBar.style.width = "0%";
+
+      try {
+        const response = await fetch("/api/download", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: document.querySelector("#playlist-url").value,
+            output_dir: document.querySelector("#output-dir").value
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Could not start the download.");
+        pollStatus();
+      } catch (error) {
+        statusLabel.textContent = "Could not start download";
+        statusDetail.textContent = error.message;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
